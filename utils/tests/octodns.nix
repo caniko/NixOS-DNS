@@ -66,6 +66,18 @@
     };
   };
 
+  testRecordMetadataComment = {
+    expr = utils.octodns.recordMetadata {
+      ttl = 300;
+      data = [ "198.51.100.42" ];
+      comment = "Public web entry";
+    };
+    expected = {
+      ttl = 300;
+      octodns.cloudflare.comment = "Public web entry";
+    };
+  };
+
   testFakeSOA = {
     expr = utils.octodns.fakeSOA {
       "example.com" = {

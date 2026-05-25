@@ -102,6 +102,7 @@ in
           octodns.cloudflare = {
             proxied = true;
             auto-ttl = true;
+            comment = "Public web entry";
           };
         }
       ];
@@ -119,6 +120,7 @@ in
           "octodns":
             "cloudflare":
               "auto-ttl": true
+              "comment": "Public web entry"
               "proxied": true
           "type": "A"
           "value": "198.51.100.42"
