@@ -61,7 +61,9 @@
       ttlAuto = true;
       data = [ "198.51.100.42" ];
     };
-    expected = { };
+    expected = {
+      octodns.cloudflare.auto-ttl = true;
+    };
   };
 
   testFakeSOA = {

@@ -60,4 +60,64 @@ in
         );
       }
     );
+
+  /*
+    Generates a complete octoDNS Cloudflare configuration directory containing
+    config.yaml, YAML-provider zone files, and an octodns-sync wrapper for
+    file-backed tokens.
+
+    Type:
+      utils.generate.cloudflareConfig :: Attr -> Path
+  */
+  cloudflareConfig =
+    settings:
+    let
+      cloudflare = utils.cloudflare.makeConfigAttrs (
+        settings
+        // {
+          dnsConfig = utils.domains.getDnsConfig settings.dnsConfig;
+        }
+      );
+
+      zoneDirectory = pkgs.linkFarm "cloudflare-zones" (
+        lib.mapAttrsToList (zone: records: {
+          name = "${zone}.yaml";
+          path = builtins.toFile "${zone}.yaml" (
+            utils.cloudflare.renderZoneYaml records cloudflare.zoneComments.${zone}
+          );
+        }) cloudflare.zoneRecords
+      );
+
+      config = lib.recursiveUpdate cloudflare.configAttrs {
+        providers.config.directory = zoneDirectory;
+      };
+
+      configFile = writeYaml "config.yaml" config;
+
+      wrapper =
+        if cloudflare.fileToken == null then
+          null
+        else
+          pkgs.writeShellScript "octodns-sync-cloudflare" ''
+            set -eu
+            export ${cloudflare.fileToken.envName}="$(cat ${lib.escapeShellArg cloudflare.fileToken.path})"
+            exec ${pkgs.octodns}/bin/octodns-sync --config-file "$1/config.yaml" "''${@:2}"
+          '';
+    in
+    pkgs.linkFarm "cloudflare-octodns" (
+      [
+        {
+          name = "config.yaml";
+          path = configFile;
+        }
+        {
+          name = "zones";
+          path = zoneDirectory;
+        }
+      ]
+      ++ lib.optional (wrapper != null) {
+        name = "octodns-sync-cloudflare";
+        path = wrapper;
+      }
+    );
 }

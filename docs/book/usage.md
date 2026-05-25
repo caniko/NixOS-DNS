@@ -285,6 +285,94 @@ cat /tmp/octodns_dump/example.com.yaml
 
 Please refer to the [octodns documentation](https://github.com/octodns/octodns#getting-started) for more information, the values should map one to one to nixos-dns.
 
+## Cloudflare backend
+
+The Cloudflare backend emits an octoDNS configuration directory for
+`octodns-cloudflare`. It uses `octodns.provider.yaml.YamlProvider` as the source
+so Cloudflare-specific record metadata can round-trip through YAML:
+
+```nix
+cloudflare = generate.cloudflareConfig {
+  dnsConfig = {
+    inherit (self) nixosConfigurations;
+    extraConfig = import ./dns.nix;
+  };
+  token = {
+    type = "env";
+    name = "CLOUDFLARE_API_TOKEN";
+  };
+};
+```
+
+Token shapes:
+
+```nix
+token = {
+  type = "env";
+  name = "CLOUDFLARE_API_TOKEN";
+};
+
+token = {
+  type = "file";
+  path = "/run/agenix/cloudflare-token";
+};
+
+token = {
+  type = "literal";
+  value = "unsafe-token";
+};
+```
+
+File tokens render `token: env/CLOUDFLARE_API_TOKEN` and add an
+`octodns-sync-cloudflare` wrapper that reads the file into the environment at
+runtime. Literal tokens are accepted for local dry-runs, but should not be
+committed.
+
+Per-zone controls:
+
+```nix
+cloudflare = generate.cloudflareConfig {
+  dnsConfig = {
+    inherit (self) nixosConfigurations;
+    extraConfig = import ./dns.nix;
+  };
+  token = {
+    type = "env";
+    name = "CLOUDFLARE_API_TOKEN";
+  };
+  zones."example.com" = {
+    mode = "strict";
+    manageRecordTypes = [
+      "A"
+      "AAAA"
+      "CNAME"
+      "MX"
+      "TXT"
+    ];
+    excludeRecords = [
+      {
+        name = "dynamic";
+        type = "A";
+      }
+    ];
+  };
+  extraProviderSettings = {
+    account_id = "env/CLOUDFLARE_ACCOUNT_ID";
+  };
+};
+```
+
+Zones default to `mode = "lenient"` to reduce first-reconcile risk. Strict mode
+sets `lenient = false` for the zone. Root NS records are ignored by default
+because Cloudflare owns them. `proxied` becomes `octodns.cloudflare.proxied`,
+`ttlAuto` becomes `octodns.cloudflare.auto-ttl` and omits the record TTL, and
+`comment` is emitted as a YAML comment above the record.
+
+`excludeRecords` uses octoDNS's built-in name reject-list processor and names
+the generated processor with both the record name and type. If a DNS name has
+multiple record types, exclude all externally managed types for that name so the
+filter matches the intended management boundary.
+
 ## Updating
 
 We want to strongly encourage you to take a look at the [CHANGELOG.md](https://github.com/Janik-Haag/nixos-dns/tree/main/CHANGELOG.md) before updating.

@@ -12,6 +12,7 @@ let
     in
     {
       debug = callUtils ./debug.nix;
+      cloudflare = callUtils ./cloudflare.nix;
       domains = callUtils ./domains.nix;
       general = callUtils ./general.nix;
       generate = callUtils ./generate.nix;

@@ -74,6 +74,16 @@
               "missing.invalid." = nixos-dns.utils.octodns.generateZoneAttrs [ "powerdns" ];
             };
           };
+
+          # nix build .#cloudflare
+          cloudflare = generate.cloudflareConfig {
+            inherit dnsConfig;
+            token = {
+              type = "env";
+              name = "CLOUDFLARE_API_TOKEN";
+            };
+            zones."example.com".mode = "lenient";
+          };
         }
       );
     };

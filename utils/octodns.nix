@@ -12,9 +12,11 @@
     record:
     (if record.ttlAuto or false then { } else { inherit (record) ttl; })
     // (
-      if record.proxied or false then
+      if (record.proxied or false) || (record.ttlAuto or false) then
         {
-          octodns.cloudflare.proxied = true;
+          octodns.cloudflare =
+            (lib.optionalAttrs (record.proxied or false) { proxied = true; })
+            // (lib.optionalAttrs (record.ttlAuto or false) { auto-ttl = true; });
         }
       else
         { }

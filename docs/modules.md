@@ -14,3 +14,9 @@ backends to use provider automatic TTL handling; zonefile output omits the TTL.
 `proxied` is available for provider proxying and is valid only on `A`, `AAAA`,
 `CNAME`, and `ALIAS` records. octoDNS metadata helpers render it as
 `octodns.cloudflare.proxied = true` for Cloudflare-aware consumers.
+
+`utils.generate.cloudflareConfig` builds a complete `octodns-cloudflare`
+configuration directory from the normal NixOS-DNS `dnsConfig` shape. It writes
+`config.yaml`, YAML-provider zone files, and, for file-backed tokens, an
+`octodns-sync-cloudflare` wrapper that loads the token file into the environment
+before invoking `octodns-sync`.
