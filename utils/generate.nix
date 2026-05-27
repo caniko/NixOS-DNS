@@ -111,6 +111,7 @@ in
             inherit substitutionScript;
             cloudflareToken = agenix.cloudflareToken or { };
             extraEnvIdentities = agenix.identityPaths or [ ];
+            cache = agenix.cache or { enable = false; };
           }
         else if cloudflare.fileToken == null then
           null
