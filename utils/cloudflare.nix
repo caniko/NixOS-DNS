@@ -318,8 +318,25 @@ in
       cloudflareToken ? { },
       extraEnvIdentities ? [ ],
       octodnsPackage ? pkgs.octodns.withProviders (_: [ pkgs.octodns-providers.cloudflare ]),
+      cache ? {
+        enable = false;
+        dir = null;
+      },
     }:
     let
+      cacheEnabled = cache.enable or false;
+      cacheDir = cache.dir or null;
+      validatedCacheDir =
+        if !cacheEnabled then
+          null
+        else if cacheDir == null then
+          throw "utils.cloudflare.mkSyncWrapper: cache.dir is required when cache.enable = true"
+        else if !builtins.isString cacheDir then
+          throw "utils.cloudflare.mkSyncWrapper: cache.dir must be a runtime string path, not a Nix path"
+        else if lib.hasPrefix "/nix/store/" cacheDir then
+          throw "utils.cloudflare.mkSyncWrapper: cache.dir must not point into /nix/store"
+        else
+          cacheDir;
       token = {
         secretPath = null;
         agenixFile = null;
@@ -330,7 +347,7 @@ in
       );
     in
     pkgs.writeShellScript "cloudflare-octodns-sync" ''
-      set -eu
+      set -euo pipefail
       if [ "$#" -lt 1 ]; then
         echo "usage: cloudflare-octodns-sync <config-dir> [octodns-sync args...]" >&2
         exit 2
@@ -343,6 +360,9 @@ in
       ${pkgs.coreutils}/bin/cp -RL "$source_config"/. "$workdir/config"
       ${pkgs.coreutils}/bin/chmod -R u+w "$workdir/config"
       export CANIX_DNS_AGE_IDENTITIES="''${CANIX_DNS_AGE_IDENTITIES:-${defaultAgeIdentities}}"
+      ${lib.optionalString cacheEnabled ''
+        export CANIX_DNS_DECRYPT_CACHE_DIR=${lib.escapeShellArg validatedCacheDir}
+      ''}
       ${pkgs.python3}/bin/python ${
         substitutionScript.legacySubstituteDnsSecrets or substitutionScript.substituteDnsSecrets
       } "$workdir/config" "$source_config/zones" "$workdir/config/zones" "$@"
@@ -352,11 +372,54 @@ in
         if [ -z "$CANIX_DNS_AGE_IDENTITIES" ]; then
           return 1
         fi
+        ${lib.optionalString cacheEnabled ''
+          cache_dir=${lib.escapeShellArg validatedCacheDir}
+          ${pkgs.coreutils}/bin/mkdir -p "$cache_dir"
+          ${pkgs.coreutils}/bin/chmod 0700 "$cache_dir" || {
+            echo "failed to set cache dir perms to 0700: $cache_dir" >&2
+            return 1
+          }
+          cache_dir_mode="$(${pkgs.coreutils}/bin/stat -c %a "$cache_dir")" || return 1
+          if [ "$cache_dir_mode" != 700 ]; then
+            echo "cache dir perms not 0700: $cache_dir" >&2
+            return 1
+          fi
+          cache_key="$(${pkgs.coreutils}/bin/sha256sum "$encrypted_file" | ${pkgs.coreutils}/bin/cut -d' ' -f1)"
+          cache_file="$cache_dir/$cache_key"
+          if [ -r "$cache_file" ]; then
+            cache_file_mode="$(${pkgs.coreutils}/bin/stat -c %a "$cache_file")" || return 1
+            if [ "$cache_file_mode" != 600 ]; then
+              echo "cache file perms not 0600: $cache_file" >&2
+              return 1
+            fi
+            ${pkgs.coreutils}/bin/cat "$cache_file"
+            return 0
+          fi
+        ''}
         old_ifs="$IFS"
         IFS=:
         for identity in $CANIX_DNS_AGE_IDENTITIES; do
           IFS="$old_ifs"
-          if [ -r "$identity" ] && ${pkgs.rage}/bin/rage --decrypt --identity "$identity" "$encrypted_file"; then
+          if [ -r "$identity" ] && plaintext="$(${pkgs.rage}/bin/rage --decrypt --identity "$identity" "$encrypted_file")"; then
+            ${lib.optionalString cacheEnabled ''
+              tmp="$(${pkgs.coreutils}/bin/mktemp "$cache_dir/.tmp.XXXXXX")" || return 1
+              cleanup_tmp() {
+                ${pkgs.coreutils}/bin/rm -f "$tmp"
+              }
+              trap cleanup_tmp RETURN
+              ${pkgs.coreutils}/bin/chmod 0600 "$tmp" || return 1
+              printf '%s' "$plaintext" > "$tmp" || return 1
+              ${pkgs.coreutils}/bin/sync -f "$tmp" || return 1
+              ${pkgs.coreutils}/bin/mv -f "$tmp" "$cache_file" || return 1
+              trap - RETURN
+              ${pkgs.coreutils}/bin/chmod 0600 "$cache_file" || return 1
+              cache_file_mode="$(${pkgs.coreutils}/bin/stat -c %a "$cache_file")" || return 1
+              if [ "$cache_file_mode" != 600 ]; then
+                echo "cache file perms not 0600: $cache_file" >&2
+                return 1
+              fi
+            ''}
+            printf '%s' "$plaintext"
             return 0
           fi
           IFS=:

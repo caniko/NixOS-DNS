@@ -1,8 +1,12 @@
+import hashlib
 import json
 import os
 import pathlib
 import subprocess
 import sys
+import tempfile
+
+os.umask(0o077)
 
 config_dir = pathlib.Path(sys.argv[1])
 source_zones_dir = pathlib.Path(sys.argv[2])
@@ -18,11 +22,69 @@ source_zone_paths = {
 }
 replacements = json.loads(pathlib.Path(sys.argv[5]).read_text())
 secret_dir = os.environ.get("CANIX_DNS_SECRET_DIR")
+decrypt_cache_dir = os.environ.get("CANIX_DNS_DECRYPT_CACHE_DIR")
 age_identities = [
     identity
     for identity in os.environ.get("CANIX_DNS_AGE_IDENTITIES", "").split(":")
     if identity
 ]
+
+def ensure_cache_dir():
+    if decrypt_cache_dir is None:
+        return None
+    cache_dir = pathlib.Path(decrypt_cache_dir)
+    cache_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(cache_dir, 0o700)
+    mode = cache_dir.stat().st_mode & 0o777
+    if mode != 0o700:
+        raise RuntimeError(f"cache dir perms not 0700: {cache_dir}")
+    return cache_dir
+
+def cache_key_for(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as encrypted:
+        for chunk in iter(lambda: encrypted.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+def read_cached_secret(path):
+    cache_dir = ensure_cache_dir()
+    if cache_dir is None:
+        return None
+    cache_file = cache_dir / cache_key_for(path)
+    if not cache_file.exists():
+        return None
+    mode = cache_file.stat().st_mode & 0o777
+    if mode != 0o600:
+        raise RuntimeError(f"cache file perms not 0600: {cache_file}")
+    return cache_file.read_text()
+
+def write_cached_secret(path, plaintext):
+    cache_dir = ensure_cache_dir()
+    if cache_dir is None:
+        return
+    cache_file = cache_dir / cache_key_for(path)
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp.", dir=str(cache_dir))
+    tmp_path = pathlib.Path(tmp_name)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, plaintext.encode())
+        os.fsync(fd)
+        os.close(fd)
+        fd = None
+        os.replace(tmp_path, cache_file)
+        os.chmod(cache_file, 0o600)
+        mode = cache_file.stat().st_mode & 0o777
+        if mode != 0o600:
+            raise RuntimeError(f"cache file perms not 0600: {cache_file}")
+    except Exception:
+        if fd is not None:
+            os.close(fd)
+        try:
+            tmp_path.unlink()
+        except FileNotFoundError:
+            pass
+        raise
 
 def read_secret(replacement):
     runtime_path = replacement.get("path")
@@ -41,6 +103,9 @@ def read_secret(replacement):
         if not path.exists():
             print(f"missing DNS agenix source file: {path}", file=sys.stderr)
             sys.exit(1)
+        cached_secret = read_cached_secret(path)
+        if cached_secret is not None:
+            return cached_secret.strip()
         readable_identities = [
             identity
             for identity in age_identities
@@ -53,6 +118,7 @@ def read_secret(replacement):
             cmd.append(str(path))
             result = subprocess.run(cmd, check=False, text=True, capture_output=True)
             if result.returncode == 0:
+                write_cached_secret(path, result.stdout)
                 return result.stdout.strip()
             print(result.stderr, file=sys.stderr, end="")
             print(f"failed to decrypt DNS agenix source file: {path}", file=sys.stderr)
