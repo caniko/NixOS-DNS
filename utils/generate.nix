@@ -72,8 +72,10 @@ in
   cloudflareConfig =
     settings:
     let
+      agenix = settings.agenix or null;
+
       cloudflare = utils.cloudflare.makeConfigAttrs (
-        settings
+        (builtins.removeAttrs settings [ "agenix" ])
         // {
           dnsConfig = utils.domains.getDnsConfig settings.dnsConfig;
         }
@@ -94,8 +96,23 @@ in
 
       configFile = writeYaml "config.yaml" config;
 
+      substitutionScript =
+        if agenix == null then
+          null
+        else
+          utils.cloudflare.mkSubstitutionScript pkgs {
+            records = agenix.records or [ ];
+            extraEnvIdentities = agenix.identityPaths or [ ];
+          };
+
       wrapper =
-        if cloudflare.fileToken == null then
+        if agenix != null then
+          utils.cloudflare.mkSyncWrapper pkgs {
+            inherit substitutionScript;
+            cloudflareToken = agenix.cloudflareToken or { };
+            extraEnvIdentities = agenix.identityPaths or [ ];
+          }
+        else if cloudflare.fileToken == null then
           null
         else
           pkgs.writeShellScript "octodns-sync-cloudflare" ''
