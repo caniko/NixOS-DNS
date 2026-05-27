@@ -120,9 +120,7 @@ in
             export ${cloudflare.fileToken.envName}="$(cat ${lib.escapeShellArg cloudflare.fileToken.path})"
             exec ${pkgs.octodns}/bin/octodns-sync --config-file "$1/config.yaml" "''${@:2}"
           '';
-    in
-    pkgs.linkFarm "cloudflare-octodns" (
-      [
+      baseConfig = pkgs.linkFarm "cloudflare-octodns" [
         {
           name = "config.yaml";
           path = configFile;
@@ -131,10 +129,30 @@ in
           name = "zones";
           path = zoneDirectory;
         }
+      ];
+    in
+    if agenix != null then
+      pkgs.runCommand "cloudflare-octodns" { } ''
+        ${pkgs.coreutils}/bin/mkdir -p "$out"
+        ${pkgs.coreutils}/bin/cp -R --no-preserve=mode ${baseConfig}/. "$out"
+        ${pkgs.coreutils}/bin/chmod -R u+w "$out"
+        ${pkgs.coreutils}/bin/install -m 0755 ${wrapper} "$out/octodns-sync-cloudflare"
+      ''
+    else if wrapper != null then
+      pkgs.linkFarm "cloudflare-octodns" [
+        {
+          name = "config.yaml";
+          path = configFile;
+        }
+        {
+          name = "zones";
+          path = zoneDirectory;
+        }
+        {
+          name = "octodns-sync-cloudflare";
+          path = wrapper;
+        }
       ]
-      ++ lib.optional (wrapper != null) {
-        name = "octodns-sync-cloudflare";
-        path = wrapper;
-      }
-    );
+    else
+      baseConfig;
 }

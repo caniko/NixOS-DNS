@@ -273,9 +273,21 @@ in
       substituteDnsSecrets = pkgs.writeText "cloudflare-octodns-substitute-secrets.py" (
         builtins.readFile ./cloudflare-substitute-secrets.py
       );
+      legacySubstituteDnsSecrets = pkgs.writeText "cloudflare-octodns-substitute-secrets.py" (
+        builtins.replaceStrings
+          [
+            "pathlib.Path(sys.argv[5])"
+            "os.environ[\"RAGE_BIN\"]"
+          ]
+          [
+            "pathlib.Path(\"${replacementsJson}\")"
+            "\"${pkgs.rage}/bin/rage\""
+          ]
+          (builtins.readFile ./cloudflare-substitute-secrets.py)
+      );
       defaultAgeIdentities = lib.concatStringsSep ":" (builtins.map toString extraEnvIdentities);
     in
-    pkgs.writeShellScriptBin "cloudflare-octodns-substitute" ''
+    (pkgs.writeShellScriptBin "cloudflare-octodns-substitute" ''
       set -eu
       export RAGE_BIN=${pkgs.rage}/bin/rage
       workdir="$(${pkgs.coreutils}/bin/mktemp -d)"
@@ -287,7 +299,10 @@ in
       cd "$workdir"
       exec ${pkgs.python3}/bin/python ${substituteDnsSecrets} \
         "$1" "$2" "$3" "-" "-cloudflare-octodns-secret-records.json" "''${@:4}"
-    '';
+    '')
+    // {
+      inherit replacementsJson substituteDnsSecrets legacySubstituteDnsSecrets;
+    };
 
   /*
     Build an octodns-sync wrapper that substitutes DNS record secrets and
@@ -310,7 +325,9 @@ in
         agenixFile = null;
       }
       // cloudflareToken;
-      defaultAgeIdentities = lib.concatStringsSep ":" (builtins.map toString extraEnvIdentities);
+      defaultAgeIdentities = lib.concatStringsSep ":" (
+        builtins.map toString (extraEnvIdentities ++ [ "$HOME/.ssh/id_ssh_ed25519" ])
+      );
     in
     pkgs.writeShellScript "cloudflare-octodns-sync" ''
       set -eu
@@ -326,7 +343,9 @@ in
       ${pkgs.coreutils}/bin/cp -RL "$source_config"/. "$workdir/config"
       ${pkgs.coreutils}/bin/chmod -R u+w "$workdir/config"
       export CANIX_DNS_AGE_IDENTITIES="''${CANIX_DNS_AGE_IDENTITIES:-${defaultAgeIdentities}}"
-      ${substitutionScript}/bin/cloudflare-octodns-substitute "$workdir/config" "$source_config/zones" "$workdir/config/zones" "$@"
+      ${pkgs.python3}/bin/python ${
+        substitutionScript.legacySubstituteDnsSecrets or substitutionScript.substituteDnsSecrets
+      } "$workdir/config" "$source_config/zones" "$workdir/config/zones" "$@"
 
       decrypt_agenix_file() {
         encrypted_file="$1"
