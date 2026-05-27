@@ -361,7 +361,7 @@ in
       ${pkgs.coreutils}/bin/chmod -R u+w "$workdir/config"
       export CANIX_DNS_AGE_IDENTITIES="''${CANIX_DNS_AGE_IDENTITIES:-${defaultAgeIdentities}}"
       ${lib.optionalString cacheEnabled ''
-        export CANIX_DNS_DECRYPT_CACHE_DIR=${lib.escapeShellArg validatedCacheDir}
+        export CANIX_DNS_DECRYPT_CACHE_DIR="${validatedCacheDir}"
       ''}
       ${pkgs.python3}/bin/python ${
         substitutionScript.legacySubstituteDnsSecrets or substitutionScript.substituteDnsSecrets
@@ -373,7 +373,7 @@ in
           return 1
         fi
         ${lib.optionalString cacheEnabled ''
-          cache_dir=${lib.escapeShellArg validatedCacheDir}
+          cache_dir="${validatedCacheDir}"
           ${pkgs.coreutils}/bin/mkdir -p "$cache_dir"
           ${pkgs.coreutils}/bin/chmod 0700 "$cache_dir" || {
             echo "failed to set cache dir perms to 0700: $cache_dir" >&2
