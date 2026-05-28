@@ -102,6 +102,13 @@ let
           { values = record.data; }
         else if recordType == "ns" then
           { values = builtins.map ensureTrailingDot record.data; }
+        else if recordType == "alias" then
+          (
+            if builtins.length record.data == 1 then
+              { value = ensureTrailingDot (builtins.head record.data); }
+            else
+              { values = builtins.map ensureTrailingDot record.data; }
+          )
         else if builtins.length record.data == 1 then
           { value = builtins.head record.data; }
         else
