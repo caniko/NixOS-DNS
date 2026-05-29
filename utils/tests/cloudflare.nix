@@ -63,6 +63,37 @@ let
       };
     };
   };
+
+  aliasDnsConfig = {
+    "example.com" = {
+      "example.com" = {
+        alias = {
+          data = [ "target.example.com" ];
+          ttl = 3600;
+        };
+      };
+      "multi.example.com" = {
+        alias = {
+          data = [
+            "a.example.com"
+            "b.example.com."
+          ];
+          ttl = 3600;
+        };
+      };
+    };
+  };
+
+  dnameDnsConfig = {
+    "example.com" = {
+      "branch.example.com" = {
+        dname = {
+          data = [ "target.example.net" ];
+          ttl = 3600;
+        };
+      };
+    };
+  };
 in
 {
   testProviderEnvToken = {
@@ -205,6 +236,42 @@ in
     };
   };
 
+  testAliasZoneRecordsEnsureTrailingDot = {
+    expr = utils.cloudflare.mkZoneRecords "example.com" aliasDnsConfig."example.com";
+    expected = {
+      "" = [
+        {
+          ttl = 3600;
+          type = "ALIAS";
+          value = "target.example.com.";
+        }
+      ];
+      multi = [
+        {
+          ttl = 3600;
+          type = "ALIAS";
+          values = [
+            "a.example.com."
+            "b.example.com."
+          ];
+        }
+      ];
+    };
+  };
+
+  testDnameZoneRecordsEnsureTrailingDot = {
+    expr = utils.cloudflare.mkZoneRecords "example.com" dnameDnsConfig."example.com";
+    expected = {
+      branch = [
+        {
+          ttl = 3600;
+          type = "DNAME";
+          value = "target.example.net.";
+        }
+      ];
+    };
+  };
+
   testExcludeRecordProcessor = {
     expr =
       (utils.cloudflare.makeConfigAttrs {
@@ -224,7 +291,7 @@ in
       manager.include_meta = false;
       processors = {
         ignore-root-ns.class = "octodns.processor.filter.IgnoreRootNsFilter";
-        exclude-example-org-a-dyn = {
+        exclude-example-org-a-dyn-6ad2dcaf = {
           class = "octodns.processor.filter.NameRejectlistFilter";
           rejectlist = [ "dyn" ];
           include_target = true;
@@ -250,10 +317,143 @@ in
         sources = [ "config" ];
         processors = [
           "ignore-root-ns"
-          "exclude-example-org-a-dyn"
+          "exclude-example-org-a-dyn-6ad2dcaf"
         ];
         targets = [ "cloudflare" ];
       };
+    };
+  };
+
+  testExcludeRecordProcessorNameCollisionKeepsBothRejectlists = {
+    expr =
+      let
+        config =
+          (utils.cloudflare.makeConfigAttrs {
+            dnsConfig = excludeDnsConfig;
+            token = {
+              type = "env";
+              name = "CF_DNS_EDIT_TOKEN";
+            };
+            zones."example.org".excludeRecords = [
+              {
+                name = "a.b";
+                type = "A";
+              }
+              {
+                name = "a-b";
+                type = "A";
+              }
+            ];
+          }).configAttrs;
+      in
+      {
+        processorsForZone = config.zones."example.org.".processors;
+        first = config.processors."exclude-example-org-a-a-b-6ca2927e";
+        second = config.processors."exclude-example-org-a-a-b-65c4b618";
+      };
+    expected = {
+      processorsForZone = [
+        "ignore-root-ns"
+        "exclude-example-org-a-a-b-6ca2927e"
+        "exclude-example-org-a-a-b-65c4b618"
+      ];
+      first = {
+        class = "octodns.processor.filter.NameRejectlistFilter";
+        rejectlist = [ "a.b" ];
+        include_target = true;
+      };
+      second = {
+        class = "octodns.processor.filter.NameRejectlistFilter";
+        rejectlist = [ "a-b" ];
+        include_target = true;
+      };
+    };
+  };
+
+  testManageRecordTypesProcessor = {
+    expr =
+      let
+        config =
+          (utils.cloudflare.makeConfigAttrs {
+            dnsConfig = excludeDnsConfig;
+            token = {
+              type = "env";
+              name = "CF_DNS_EDIT_TOKEN";
+            };
+            zones."example.org".manageRecordTypes = [
+              "A"
+              "AAAA"
+            ];
+          }).configAttrs;
+      in
+      {
+        processor = config.processors."manage-types-example.org";
+        processorsForZone = config.zones."example.org.".processors;
+      };
+    expected = {
+      processor = {
+        class = "octodns.processor.filter.TypeAllowlistFilter";
+        allowlist = [
+          "A"
+          "AAAA"
+        ];
+        include_target = true;
+      };
+      processorsForZone = [
+        "ignore-root-ns"
+        "manage-types-example.org"
+      ];
+    };
+  };
+
+  testManageRecordTypesAndExcludeProcessors = {
+    expr =
+      let
+        config =
+          (utils.cloudflare.makeConfigAttrs {
+            dnsConfig = excludeDnsConfig;
+            token = {
+              type = "env";
+              name = "CF_DNS_EDIT_TOKEN";
+            };
+            zones."example.org" = {
+              manageRecordTypes = [
+                "A"
+                "AAAA"
+              ];
+              excludeRecords = [
+                {
+                  name = "dyn";
+                  type = "A";
+                }
+              ];
+            };
+          }).configAttrs;
+      in
+      {
+        manage = config.processors."manage-types-example.org";
+        exclude = config.processors."exclude-example-org-a-dyn-6ad2dcaf";
+        processorsForZone = config.zones."example.org.".processors;
+      };
+    expected = {
+      manage = {
+        class = "octodns.processor.filter.TypeAllowlistFilter";
+        allowlist = [
+          "A"
+          "AAAA"
+        ];
+        include_target = true;
+      };
+      exclude = {
+        class = "octodns.processor.filter.NameRejectlistFilter";
+        rejectlist = [ "dyn" ];
+        include_target = true;
+      };
+      processorsForZone = [
+        "ignore-root-ns"
+        "manage-types-example.org"
+        "exclude-example-org-a-dyn-6ad2dcaf"
+      ];
     };
   };
 }

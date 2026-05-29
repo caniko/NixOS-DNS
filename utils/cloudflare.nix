@@ -24,6 +24,8 @@ let
     else
       throw "unsupported Cloudflare token type '${token.type}'";
 
+  # Keep this small YAML emitter local instead of pkgs.formats.yaml so
+  # renderZoneYaml can inject per-record "# comment" lines into zone files.
   scalarToYaml =
     value:
     if value == null then
@@ -102,6 +104,15 @@ let
           { values = record.data; }
         else if recordType == "ns" then
           { values = builtins.map ensureTrailingDot record.data; }
+        else if recordType == "dname" then
+          # octodns-cloudflare does not manage DNAME records; Cloudflare zones
+          # should exclude them or omit DNAME from manageRecordTypes.
+          (
+            if builtins.length record.data == 1 then
+              { value = ensureTrailingDot (builtins.head record.data); }
+            else
+              { values = builtins.map ensureTrailingDot record.data; }
+          )
         else if recordType == "alias" then
           (
             if builtins.length record.data == 1 then
@@ -183,11 +194,13 @@ let
 
   mkExcludeProcessorName =
     zone: record:
-    "exclude-${
-      lib.replaceStrings [ "." "*" "_" ] [ "-" "wildcard" "-" ] zone
-    }-${lib.toLower record.type}-${
-      lib.replaceStrings [ "." "*" "_" ] [ "-" "wildcard" "-" ] record.name
-    }";
+    let
+      type = normalizeType record.type;
+      safeZone = lib.replaceStrings [ "." "*" "_" ] [ "-" "wildcard" "-" ] zone;
+      safeName = lib.replaceStrings [ "." "*" "_" ] [ "-" "wildcard" "-" ] record.name;
+      hash = lib.substring 0 8 (builtins.hashString "sha256" "${zone}|${type}|${record.name}");
+    in
+    "exclude-${safeZone}-${lib.toLower type}-${safeName}-${hash}";
 
   mkExcludeProcessor =
     zone: record:
