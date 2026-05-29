@@ -72,10 +72,8 @@ in
   cloudflareConfig =
     settings:
     let
-      agenix = settings.agenix or null;
-
       cloudflare = utils.cloudflare.makeConfigAttrs (
-        (builtins.removeAttrs settings [ "agenix" ])
+        settings
         // {
           dnsConfig = utils.domains.getDnsConfig settings.dnsConfig;
         }
@@ -96,24 +94,8 @@ in
 
       configFile = writeYaml "config.yaml" config;
 
-      substitutionScript =
-        if agenix == null then
-          null
-        else
-          utils.cloudflare.mkSubstitutionScript pkgs {
-            records = agenix.records or [ ];
-            extraEnvIdentities = agenix.identityPaths or [ ];
-          };
-
       wrapper =
-        if agenix != null then
-          utils.cloudflare.mkSyncWrapper pkgs {
-            inherit substitutionScript;
-            cloudflareToken = agenix.cloudflareToken or { };
-            extraEnvIdentities = agenix.identityPaths or [ ];
-            cache = agenix.cache or { enable = false; };
-          }
-        else if cloudflare.fileToken == null then
+        if cloudflare.fileToken == null then
           null
         else
           pkgs.writeShellScript "octodns-sync-cloudflare" ''
@@ -132,14 +114,7 @@ in
         }
       ];
     in
-    if agenix != null then
-      pkgs.runCommand "cloudflare-octodns" { } ''
-        ${pkgs.coreutils}/bin/mkdir -p "$out"
-        ${pkgs.coreutils}/bin/cp -R --no-preserve=mode ${baseConfig}/. "$out"
-        ${pkgs.coreutils}/bin/chmod -R u+w "$out"
-        ${pkgs.coreutils}/bin/install -m 0755 ${wrapper} "$out/octodns-sync-cloudflare"
-      ''
-    else if wrapper != null then
+    if wrapper != null then
       pkgs.linkFarm "cloudflare-octodns" [
         {
           name = "config.yaml";

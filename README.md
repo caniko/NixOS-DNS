@@ -26,22 +26,6 @@ Or view it locally:
 nix build github:Janik-Haag/nixos-dns#docs && xdg-open result/index.html
 ```
 
-## flakeModule (agenix-rekey integration)
-
-NixOS-DNS exports a flake-parts module that can auto-wire a consuming flake's
-`self.nixosConfigurations` into `agenix-rekey.nixosConfigurations` for
-DNS-related secrets. Home Manager collection defaults to off because NixOS-DNS
-does not assume Home Manager is present and does not inspect HM configurations
-unless the consumer explicitly opts in.
-
-```nix
-imports = [
-  inputs.agenix-rekey.flakeModule
-  inputs.nixos-dns.flakeModules.agenix-rekey
-];
-perSystem = _: { services.canixDns.agenix-rekey.enable = true; };
-```
-
 ## Motivation
 
 I started using octodns as dns deployment tool some time ago which works like a charm.

@@ -5,12 +5,6 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-compat.url = "github:edolstra/flake-compat";
     flake-compat.flake = false;
-    agenix-rekey = {
-      url = "github:oddlama/agenix-rekey";
-      inputs.nixpkgs.follows = "nixpkgs";
-      inputs.flake-parts.follows = "flake-parts";
-      inputs.treefmt-nix.follows = "treefmt-nix";
-    };
     flake-parts.url = "github:hercules-ci/flake-parts";
     flake-parts.inputs.nixpkgs-lib.follows = "nixpkgs";
     treefmt-nix.url = "github:numtide/treefmt-nix";
@@ -22,7 +16,6 @@
       self,
       nixpkgs,
       flake-compat,
-      agenix-rekey,
       flake-parts,
       systems,
       treefmt-nix,
@@ -41,7 +34,7 @@
             inherit self;
             inherit (nixpkgs) lib;
             inherit (self) utils;
-            inherit flake-parts agenix-rekey;
+            inherit flake-parts;
           };
         in
         nixpkgs.lib.nameValuePair (nixpkgs.lib.removeSuffix ".nix" name) (
@@ -61,14 +54,8 @@
       ) true;
     in
     {
-      flakeModule = ./flake-modules/agenix-rekey.nix;
-      flakeModules = {
-        default = ./flake-modules/agenix-rekey.nix;
-        agenix-rekey = ./flake-modules/agenix-rekey.nix;
-      };
       nixosModules = rec {
         dns = import ./modules/nixos.nix { inherit (self) utils; };
-        dns-secrets = import ./modules/dns-secrets.nix { inherit (self) utils; };
         default = dns;
       };
       utils = import ./utils { inherit (nixpkgs) lib; };
