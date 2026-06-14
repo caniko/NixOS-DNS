@@ -1,0 +1,41 @@
+[site]
+title = "NixOS-DNS"
+description = "What do you get with `NixOS-DNS`:"
+base_url = "/"
+footer_note = "Generated from repository metadata by the plinth-project FOSS sweep."
+
+[[nav]]
+label = "Overview"
+href = "#overview"
+
+[[nav]]
+label = "Source"
+href = "git@github.com:caniko/NixOS-DNS.git"
+
+[[footer_links]]
+label = "Source"
+href = "git@github.com:caniko/NixOS-DNS.git"
+
+[[pages]]
+slug = "index"
+title = "NixOS-DNS"
+description = "What do you get with `NixOS-DNS`:"
+
+[[pages.sections]]
+type = "hero"
+title = "NixOS-DNS"
+tagline = "What do you get with `NixOS-DNS`:"
+subtitle = "What do you get with `NixOS-DNS`:"
+
+[[pages.sections.ctas]]
+label = "View source"
+href = "git@github.com:caniko/NixOS-DNS.git"
+primary = true
+
+[[pages.sections]]
+type = "feature_grid"
+id = "overview"
+
+[[pages.sections.features]]
+title = "Nix"
+description = "Project technology detected from repository manifests."

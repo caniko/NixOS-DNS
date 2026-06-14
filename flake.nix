@@ -9,6 +9,10 @@
     flake-parts.inputs.nixpkgs-lib.follows = "nixpkgs";
     treefmt-nix.url = "github:numtide/treefmt-nix";
     treefmt-nix.inputs.nixpkgs.follows = "nixpkgs";
+    plinth = {
+      url = "git+https://codeberg.org/caniko/plinth.git?ref=refs/heads/trunk";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
   };
 
   outputs =
@@ -17,6 +21,7 @@
       nixpkgs,
       flake-compat,
       flake-parts,
+      plinth,
       systems,
       treefmt-nix,
     }:
@@ -87,10 +92,22 @@
           inherit (pkgs) lib;
           inherit pkgs;
         };
+        website = plinth.lib.${pkgs.system}.mkProjectSite {
+          pname = "nixos-dns-website";
+          domain = "nixos-dns.tartanoglu.com";
+          configPath = ./website/plinth-project.toml;
+          docsPackage = self.packages.${pkgs.system}.docs;
+        };
+        site = self.packages.${pkgs.system}.website;
         tests = pkgs.runCommand "nixos-dns-tests" { } ''
           ${if checkedTests then "true" else "false"}
           touch $out
         '';
+      });
+      apps = eachSystem (pkgs: {
+        deploy-pages = plinth.lib.${pkgs.system}.mkDeployPagesApp {
+          domain = "nixos-dns.tartanoglu.com";
+        };
       });
       formatter = eachSystem (pkgs: treefmtEval.${pkgs.system}.config.build.wrapper);
       templates = {
